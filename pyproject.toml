@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "five-shelves"
-version = "0.1.0"
+version = "0.2.0"
 description = "Tells each shop which five shelves to check today, and learns from the answers"
 readme = "README.md"
 requires-python = ">=3.12"

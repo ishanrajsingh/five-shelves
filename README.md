@@ -14,6 +14,10 @@ Five Shelves looks only at what sold, because the stock count is the thing that 
 afternoon each shop gets five shelves to check. Staff tap **Empty** or **Not empty**, and the tool
 learns from the answers.
 
+It also learns from the evenings, for free. If a shelf sells again after 3 pm, it was not empty. If a
+fast seller stays silent, it probably was. So the tool has something to learn from before anyone has
+checked a single shelf.
+
 **[Try the live demo](https://fiveshelves-demo.wonderfulmoss-7886499c.centralindia.azurecontainerapps.io/)**:
 a six-step tour where you pick five shelves yourself, then watch the tool learn. The first visit can
 take a few seconds while the site wakes up.
@@ -26,13 +30,15 @@ Tested on 90 days of real sales from a grocery chain, with real records of when 
 The tool saw only the sales and the answers to its own five checks per shop per day. The shops were
 not used to choose the method.
 
-| After three weeks | Empty shelves found in 100 checks, 10 shops | With 50 shops |
-|---|---|---|
-| Checking at random | 16 | 16 |
-| Usual rule: "it should have sold by now" | 44 | 42 |
-| **Five Shelves** | **55** | **55** |
+| Empty shelves found in 100 checks, 10 shops | First 3 days | First 3 weeks | After that |
+|---|---|---|---|
+| Checking at random | | | 16 |
+| Usual rule: "it should have sold by now" | 55 | 47 | 44 |
+| Five Shelves 0.1, learning from answers only | 43 | 49 | 55 |
+| **Five Shelves, learning from evenings too** | **57** | **55** | **57** |
 
-The empty shelves it finds also have 23% more sales still to come that day.
+With 50 shops it finds 57 against 42 for the usual rule. The empty shelves it finds also have 24% more
+sales still to come that day. In an extra week kept aside until the end, it found 62 against 53.
 
 **What this does not prove.** These are fresh-food shelves that the chain's own system knew were
 empty. The test shows that sales alone can give an empty shelf away. The tool has not yet been
@@ -60,8 +66,9 @@ Open http://127.0.0.1:8080 for a six-step tour. You can also [put it on Azure](d
    docker compose up -d --build
    ```
 
-2. **Load at least 28 days of sales** as a CSV file with the columns `shop`, `item`, `day`, `hour`
-   and `quantity`. Loading the same file twice is safe.
+2. **Load at least 28 days of sales**, better 35 or more, as a CSV file with the columns `shop`,
+   `item`, `day`, `hour` and `quantity`. Loading the same file twice is safe. With 28 days the first
+   lists use a simple rule; the extra days let the tool learn from evenings first.
 
    ```bash
    docker compose cp sales.csv web:/tmp/sales.csv
@@ -97,7 +104,8 @@ flowchart TB
     C --> D["Weigh it by the sales still to come today"]
     D --> E["Five shelves per shop"]
     E --> F["Staff tap Empty or Not empty"]
-    F --> G["Train a new model on every answer"]
+    F --> G["Train a new model on every answer<br/>and every evening"]
+    N["Did it sell again that evening?"] --> G
     G --> H{"Clearly worse than<br/>the live model?"}
     H -->|no| I["It goes live"]
     H -->|yes| J["Keep the live one"]
@@ -128,13 +136,15 @@ flowchart TB
 ```
 
 1. **Clues.** For each shelf: how many sales it has missed, how long it has been quiet, whether the
-   whole shop is quiet, and what earlier checks found.
-2. **Learning.** Boosted decision trees learn which clues really mean "empty". Until there are three
-   days of answers, the usual rule makes the lists.
+   whole shop is quiet, how often it has been this quiet before, and what earlier checks found.
+2. **Learning.** Boosted decision trees learn which clues really mean "empty", from two teachers.
+   Evening sales are plentiful but only hint at the truth. Staff answers are few but certain. All
+   evenings together count as much as 1,000 answers, so real answers take over with time.
 3. **Ranking.** The chance of being empty, times the square root of the sales still to come.
 4. **Checking the model.** Each new model is compared with the live one on answers neither has seen.
    Every attempt is recorded, live or not.
-5. **No model files.** Training is repeatable, so a model is rebuilt from the answers it learned from.
+5. **No model files.** Training is repeatable, so a model is rebuilt from the answers and evenings it
+   learned from.
 
 [Design decisions, research and other tools](docs/design.md).
 
@@ -164,8 +174,8 @@ tests/             tests
 
 - It needs hourly sales. Daily totals are not enough.
 - Slow sellers give few clues. An item that sells twice a week can be empty for days unnoticed.
-- For the first two weeks or so, the usual rule can do better.
-- Careless answers hurt. With 1 answer in 10 wrong it finds 52 in 100; with 2 in 10, only 43.
+- With fewer than 35 days of sales, the first days' lists are no better than a simple rule.
+- Careless answers hurt. With 1 answer in 10 wrong it finds 55 in 100; with 2 in 10, 51.
 
 ## Roadmap
 

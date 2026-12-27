@@ -22,7 +22,7 @@ def run_daily(database: str, hour: int) -> NoReturn:
         time.sleep((due + timedelta(days=now >= due) - now).total_seconds())
         try:
             with service.connect(database) as db:
-                service.learn(db)
+                service.learn(db, date.today(), hour)
                 made = service.make_lists(db, date.today(), hour)
             print(f"{date.today()}: {made} shelves to check", flush=True)
         except psycopg.Error as error:  # the next day gets its chance
@@ -40,9 +40,10 @@ def main() -> None:
     load = commands.add_parser("load", help="add sales from a CSV file")
     load.add_argument("file", help="columns: shop, item, day, hour, quantity (.csv or .csv.gz)")
     lists = commands.add_parser("lists", help="make today's list for every shop")
-    lists.add_argument("--day", type=date.fromisoformat, default=date.today())
-    lists.add_argument("--hour", type=int, default=15, help="use sales before this hour")
-    commands.add_parser("learn", help="train on the answers; go live unless clearly worse")
+    learn = commands.add_parser("learn", help="train; the new model goes live unless clearly worse")
+    for command in (lists, learn):
+        command.add_argument("--day", type=date.fromisoformat, default=date.today())
+        command.add_argument("--hour", type=int, default=15, help="use sales before this hour")
     run = commands.add_parser("run", help="make the lists and learn, every day")
     run.add_argument("--hour", type=int, default=15, help="when to make the lists")
     user = commands.add_parser("add-user", help="create a sign-in code")
@@ -73,9 +74,9 @@ def main() -> None:
         elif args.command == "lists":
             print(f"{service.make_lists(db, args.day, args.hour)} shelves to check.")
         elif args.command == "learn":
-            trial = service.learn(db)
+            trial = service.learn(db, args.day, args.hour)
             if trial is None:
-                print("Not enough new answers yet.")
+                print("Learned from evening sales. Not enough new answers to compare models yet.")
             else:
                 verdict = "The new model is live." if trial.passed else "Kept the old model."
                 print(f"{verdict} New {trial.new:.2f}, old {trial.live:.2f}.")

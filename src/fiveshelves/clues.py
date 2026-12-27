@@ -23,6 +23,9 @@ CLUES = (
     "daily",  # sales expected in a whole day
     "amount",  # quantity sold today against usual
     "shop_pace",  # how the rest of the shop is selling
+    "often_quiet",  # share of past days with no sale in the same hours
+    "of_usual_day",  # quantity sold today against a whole usual day
+    "of_best_day",  # and against the best day, when the shelf may have sold out
 )
 
 
@@ -72,6 +75,9 @@ def clues(past: Floats, today: Floats, shop: Ints, item: Ints) -> tuple[Floats, 
     others = _running(_total(shop, sold)) - so_far
     hoped = _running(_total(shop, chance[:, :now])) - expected
     shop_pace = (others[:, -1] - others[rows, since] + 1) / (hoped[:, -1] - hoped[rows, since] + 1)
+    quiet_part = np.arange(now) >= since[:, None]
+    sold_then = ((past[:, :, :now] > 0) & quiet_part[:, None, :]).any(2)
+    amount, amounts = today.sum(1), past.sum(2)
     found = (
         rates[:, now] - rates[rows, since],
         now - since,
@@ -79,7 +85,10 @@ def clues(past: Floats, today: Floats, shop: Ints, item: Ints) -> tuple[Floats, 
         (so_far[:, -1] + 1) / (expected[:, -1] + 1),
         np.where(any_today, 0, rates[:, -1] - rates[rows, closed]),
         chance.sum(1),
-        (today.sum(1) + 0.1) / (usual + 0.1),
+        (amount + 0.1) / (usual + 0.1),
         shop_pace,
+        1 - sold_then.mean(1),
+        amount / (amounts.mean(1) + 0.1),
+        amount / (amounts.max(1) + 0.1),
     )
     return np.stack(found, 1), rates[:, -1] - rates[:, now]

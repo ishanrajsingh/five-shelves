@@ -19,7 +19,7 @@ orSignIn(async () => {
     el('h2', { textContent: 'Often empty: order more?' }),
     p.often.length ? table(['Item', 'Shop', 'Checked', 'Found empty'], p.often.map((o) => [o.item, o.shop, o.checks, o.empty])) : el('p', { textContent: 'No shelf has been empty again and again in the last 28 days.' }),
     el('h2', { textContent: 'What the tool has learned' }),
-    el('p', { className: 'soft', textContent: 'Each new model is compared with the live one on answers neither has seen, and is blocked if it is clearly worse. The score is how often it ranks an empty shelf above a full one: 50 is guessing, 100 is perfect.' }),
-    p.models.length ? table(['Trained on answers up to', 'Answers', 'New score', 'Live score', 'Result'], p.models.map((m) => [m.day, m.answers, Math.round(100 * m.new), Math.round(100 * m.old), m.live ? 'Went live' : 'Kept the old one'])) : el('p', { textContent: 'Still using the usual rule. The first model comes after 3 days of answers.' }))
+    el('p', { className: 'soft', textContent: 'The first model learns from evening sales: a shelf that sells again was not empty. After that, each new model is compared with the live one on answers neither has seen, and is blocked if it is clearly worse. The score is how often it ranks an empty shelf above a full one: 50 is guessing, 100 is perfect.' }),
+    p.models.length ? table(['Trained on answers up to', 'Answers', 'New score', 'Live score', 'Result'], p.models.map((m) => [m.day, m.answers, ...[m.new, m.old].map((s) => s === null ? '–' : Math.round(100 * s)), m.live ? 'Went live' : 'Kept the old one'])) : el('p', { textContent: 'Still using the usual rule. The first model needs five weeks of sales or a few days of answers.' }))
   lines(chart, labels, [{ name: 'Found empty', kind: 'ours', values: rates }])
 })

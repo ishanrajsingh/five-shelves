@@ -72,8 +72,9 @@ const steps = [
       tick()
     }
     requestAnimationFrame(draw)
-    return [el('h1', { textContent: 'Five Shelves learns from every answer' }),
-      p('Staff tap “Empty” or “Not empty” for each shelf they check. Every third day, the tool studies the answers and makes its next lists better. At first it knows nothing, and the rule does better.'),
+    return [el('h1', { textContent: 'Five Shelves learns every day' }),
+      p('It has two teachers. The evening: if a shelf sells again after 3 pm, it was not empty. That is free, and it starts before anyone has checked a shelf.'),
+      p('The staff: they tap “Empty” or “Not empty” for each shelf they check. Their answers are few but certain, so they count for more.'),
       play, out, el('p', { className: 'small soft', textContent: 'Empty shelves found in every 100 checks, ten shops' }), chart]
   }],
 
@@ -99,7 +100,7 @@ const steps = [
     el('p', {}, el('a', { href: '/list', textContent: 'The list staff see on their phone' }), el('br'), el('a', { href: '/manager', textContent: 'The page managers see' }), ...(data.source ? [el('br'), el('a', { href: data.source, textContent: 'The code' })] : [])),
     el('p', { className: 'small soft' }, 'Shop and item names are invented, because the data hides the real ones. Data: ', el('a', { href: 'https://huggingface.co/datasets/Dingdong-Inc/FreshRetailNet-50K', textContent: 'FreshRetailNet-50K' }), ' by Dingdong, CC BY 4.0.')]],
 ]
-const RESULTS = [['Checking shelves at random', 16], ['The usual rule', 44], ['Five Shelves', 55]]
+const RESULTS = [['Checking shelves at random', 16], ['The usual rule', 44], ['Five Shelves', 57]]
 
 const show = async (move = false) => {
   const now = state.step
