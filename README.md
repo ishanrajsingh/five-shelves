@@ -14,6 +14,10 @@ Five Shelves looks only at what sold, because the stock count is the thing that 
 afternoon each shop gets five shelves to check. Staff tap **Empty** or **Not empty**, and the tool
 learns from the answers.
 
+**[Try the live demo](https://fiveshelves-demo.wonderfulmoss-7886499c.centralindia.azurecontainerapps.io/)**:
+a six-step tour where you pick five shelves yourself, then watch the tool learn. The first visit can
+take a few seconds while the site wakes up.
+
 ![The tour: the same shop on the same day, with the usual rule and with Five Shelves](docs/demo.jpg)
 
 ## Does it work?
@@ -37,7 +41,8 @@ spots](docs/accuracy.md).
 
 ## Try it
 
-You need Docker. The demo has ten real shops, already played forward for 55 days:
+The [live demo](https://fiveshelves-demo.wonderfulmoss-7886499c.centralindia.azurecontainerapps.io/) needs no
+installation. To run it yourself you need Docker. It has ten real shops, already played forward for 55 days:
 
 ```bash
 docker build -f demo/Dockerfile -t fiveshelves-demo .
