@@ -50,7 +50,7 @@ def replay(db: service.Connection, last: date = LAST) -> None:
     for number in range((last - FIRST).days + 1):
         day = FIRST + timedelta(number)
         if number % learner.RETRAIN_DAYS == 0:
-            service.learn(db)
+            service.learn(db, day, HOUR)
         view = service.look(db, day, HOUR)
         assert view is not None
         chosen = learner.pick(learner.usual_rule(view.x), view.shop_id)

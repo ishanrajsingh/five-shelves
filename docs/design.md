@@ -11,12 +11,24 @@ done. A long one does not.
 **Learn from the checks.** Tools based on a fixed rule never find out whether they were right. Here
 every check is also a lesson, and shops with no history of answers can start on day one.
 
+**Evenings are a second teacher.** Nobody has to check a shelf to learn that it sold again at 5 pm.
+Every evening the tool looks back at 3 pm and gives each unchecked shelf a chance of having been
+empty: none if it sold again, otherwise higher the more sales it should have made. Three choices:
+
+- Checked shelves are left out, because staff may have refilled them.
+- Shops with no evening sales are left out. They were closed, or their sales are not loaded yet.
+- At most 500 shelves are kept per evening, written once and never changed, so a model can still be
+  rebuilt exactly.
+
+The idea of learning from labels that are plentiful but imperfect is known as weak supervision. We
+found no paper or tool that uses later sales this way to find empty shelves. We may have missed one.
+
 **Past checks are clues too.** A shelf found empty again and again is likely to be empty again. This
 added about 3 points.
 
 **No model files.** `checks` stores the clues as they were when the list was made, and `models`
 stores when each model was trained. Training is repeatable, so the live model is rebuilt from those
-rows. Nothing opaque is loaded from disk, and every list can be traced to the answers behind it. The
+rows and the evenings known then. Nothing opaque is loaded from disk, and every list can be traced to the answers behind it. The
 scikit-learn version should stay the same between rebuilds.
 
 **Corrections keep their first time.** If staff fix an answer later, models that learned from it
@@ -37,6 +49,14 @@ until 3 pm is enough.
 - [Montoya and Gonzalez](https://papers.ssrn.com/sol3/papers.cfm?abstract_id=3154600): a hidden
   Markov model on till data found 63% of empty shelves with 16% false alerts, for 14 products in 10
   stores.
+- [ECR Retail Loss](https://ecrloss.com/research-paper/predicting-inventory-record-inaccuracy/):
+  learned from 1.3 million stock counts at six grocers which records are wrong. It needs those counts
+  first.
+- [Dal Pozzolo and others, 2015](https://doi.org/10.1109/IJCNN.2015.7280527): fraud teams have the
+  same two teachers, a few quick answers from investigators and many late ones. They train two
+  models. For shelves, one model with weights did as well or better.
+- [Zhang and others, 2022](https://arxiv.org/abs/2208.01704): training on rules of thumb instead of
+  hand-made answers.
 - [FreshRetailNet-50K](https://arxiv.org/abs/2505.16319): the data used here.
 
 ## Other tools

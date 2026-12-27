@@ -1,9 +1,13 @@
-"""Learn from shelf checks which clues really mean an empty shelf."""
+"""Learn which clues really mean an empty shelf.
+
+There are two teachers. Staff answers are certain but few. Evening sales are free: a shelf that
+sells again after the list was made was not empty, and one that stays quiet might have been.
+"""
 
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Any
+from typing import Any, NamedTuple
 
 import numpy as np
 from sklearn.ensemble import HistGradientBoostingClassifier
@@ -19,6 +23,34 @@ FIRST_DAYS = 3  # days of answers needed before the first model
 RETRAIN_DAYS = 3
 CLEARLY_WORSE = 0.05  # a new model that scores this much below the live one is blocked
 FEWEST = 5  # empty and full answers needed on each side
+EVENINGS = 28  # days of evening sales to learn from
+PER_EVENING = 500  # shelves remembered from each evening
+WORTH = 1000  # all evenings together count as much as this many answers
+USUALLY_EMPTY = 0.1  # a guess at how many shelves are empty, before looking at any clue
+
+
+class Evenings(NamedTuple):
+    """How shelves looked when lists were made, and the chance they were empty in hindsight."""
+
+    x: Floats
+    maybe: Floats
+
+
+def hindsight(to_come: Floats, sold_later: Ints) -> Floats:
+    """The chance a shelf was empty, once we know whether it sold again that day.
+
+    `to_come` is how many sales a full shelf would still have made, so staying quiet says a lot
+    about a fast seller and little about a slow one.
+    """
+    quiet_if_full = np.exp(-to_come) * (1 - USUALLY_EMPTY)
+    return np.where(sold_later > 0, 0.0, USUALLY_EMPTY / (USUALLY_EMPTY + quiet_if_full))
+
+
+def remember(shelves: int, day: int) -> Ints:
+    """Which shelves to remember from this evening: all, or a repeatable random part."""
+    if shelves <= PER_EVENING:
+        return np.arange(shelves)
+    return np.sort(np.random.default_rng(day).choice(shelves, PER_EVENING, replace=False))
 
 
 def memory(found: Floats, checks: Floats, days_since: Floats) -> Floats:
@@ -31,7 +63,23 @@ def usual_rule(x: Floats) -> Floats:
     return np.asarray(1 - np.exp(-x[:, 0]))
 
 
-def fit(x: Floats, empty: Ints) -> Any:
+def lessons(x: Floats, empty: Ints, evenings: Evenings | None) -> tuple[Floats, Ints, Floats]:
+    """Put answers and evenings together: the clues, empty or not, and how much each one counts."""
+    weight = np.ones(len(empty))
+    if evenings is None or not len(evenings.maybe):
+        return x, empty, weight
+    # A quiet shelf is entered twice, as full and as empty, each with its share of the weight.
+    quiet = evenings.maybe > 0
+    share = np.concatenate([1 - evenings.maybe, evenings.maybe[quiet]])
+    return (
+        np.concatenate([evenings.x, evenings.x[quiet], x]),
+        np.concatenate([np.zeros(len(quiet), int), np.ones(quiet.sum(), int), empty]),
+        np.concatenate([share * WORTH / len(quiet), weight]),
+    )
+
+
+def fit(x: Floats, empty: Ints, evenings: Evenings | None = None) -> Any:
+    x, empty, weight = lessons(x, empty, evenings)
     model = HistGradientBoostingClassifier(
         max_iter=80,
         learning_rate=0.08,
@@ -40,7 +88,7 @@ def fit(x: Floats, empty: Ints) -> Any:
         early_stopping=False,
         random_state=0,
     )
-    return model.fit(x, empty)
+    return model.fit(x, empty, sample_weight=weight)
 
 
 def chance_empty(model: Any | None, x: Floats) -> Floats:
@@ -75,7 +123,14 @@ class Trial:
         return self.new >= self.live - CLEARLY_WORSE
 
 
-def try_out(live: Any | None, x: Floats, empty: Ints, day: Ints, since: int) -> Trial | None:
+def try_out(
+    live: Any | None,
+    x: Floats,
+    empty: Ints,
+    day: Ints,
+    since: int,
+    evenings: Evenings | None = None,
+) -> Trial | None:
     """Compare a new model with the live one on the answers given after day `since`.
 
     The live model never saw those answers. The new one is scored on each half of those days by a
@@ -91,7 +146,7 @@ def try_out(live: Any | None, x: Floats, empty: Ints, day: Ints, since: int) -> 
         if part.any():
             if not enough(empty[~part]):
                 return None
-            guess[part] = chance_empty(fit(x[~part], empty[~part]), x[part])
+            guess[part] = chance_empty(fit(x[~part], empty[~part], evenings), x[part])
     return Trial(
         float(roc_auc_score(empty[recent], guess[recent])),
         float(roc_auc_score(empty[recent], chance_empty(live, x[recent]))),

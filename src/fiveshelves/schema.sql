@@ -22,15 +22,29 @@ CREATE TABLE IF NOT EXISTS sales (
     PRIMARY KEY (day, shelf_id, hour)
 );
 -- Every model ever tried, live or not. The model itself is not stored: training is repeatable, so
--- it is rebuilt from the answers given up to made_at.
+-- it is rebuilt from the answers and evenings known at made_at. The first model learns from evenings
+-- alone, so it has no scores.
 CREATE TABLE IF NOT EXISTS models (
     id         integer GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
     made_at    timestamptz NOT NULL DEFAULT clock_timestamp(),
     day        date    NOT NULL,
     answers    integer NOT NULL,
-    new_score  real    NOT NULL,
-    live_score real    NOT NULL,
+    new_score  real,
+    live_score real,
     live       boolean NOT NULL
+);
+-- Version 0.1 had no such model, and did not say how many clues a model used.
+ALTER TABLE models ALTER new_score DROP NOT NULL, ALTER live_score DROP NOT NULL;
+ALTER TABLE models ADD COLUMN IF NOT EXISTS clues integer;
+-- What shelves looked like when lists were made, and the chance they were empty, judged by whether
+-- they sold again that evening. Shelves that staff checked are left out: they may have been refilled.
+CREATE TABLE IF NOT EXISTS evenings (
+    day      date    NOT NULL,
+    shelf_id integer NOT NULL REFERENCES shelves,
+    clues    real[]  NOT NULL,
+    maybe    real    NOT NULL,
+    made_at  timestamptz NOT NULL DEFAULT clock_timestamp(),
+    PRIMARY KEY (day, shelf_id)
 );
 -- The shelves staff were asked to check, what the tool knew then, and what staff found.
 CREATE TABLE IF NOT EXISTS checks (

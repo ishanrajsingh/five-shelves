@@ -69,6 +69,37 @@ def test_priority_prefers_the_bigger_seller_when_the_chance_is_equal():
     assert score[1] == pytest.approx(2 * score[0])
 
 
+def test_newer_clues_compare_with_the_past():
+    past = np.ones((6, 28, 18))
+    past[0, :14, 3:9] = 0  # on half of the days it was just as quiet
+    today = np.ones((6, 9))
+    today[:2, 3:] = 0
+    x, _ = clues(past, today, np.zeros(6, int), np.arange(6))
+    assert clue(x, "often_quiet")[:2].tolist() == [0.5, 0]
+    assert clue(x, "of_usual_day")[1] == pytest.approx(3 / 18.1)
+    assert clue(x, "of_best_day")[0] < clue(x, "of_usual_day")[0]
+
+
+def test_hindsight_trusts_a_silent_fast_seller_more():
+    slow, fast, sold = learner.hindsight(np.array([0.5, 6, 6]), np.array([0, 0, 2]))
+    assert sold == 0 and slow < 0.2 and fast > 0.95
+
+
+def test_only_part_of_a_big_evening_is_remembered():
+    assert learner.remember(10, 1).tolist() == list(range(10))
+    kept = learner.remember(5000, 1)
+    assert len(set(kept)) == learner.PER_EVENING and (kept == learner.remember(5000, 1)).all()
+
+
+def test_evenings_teach_alone_and_enough_answers_outweigh_them():
+    x, empty, _ = answers(4)
+    evenings = learner.Evenings(x, np.where(empty, 0.9, 0.0))
+    long_silence = np.full((1, x.shape[1]), 2.5)
+    assert learner.fit(x[:0], empty[:0], evenings).predict_proba(long_silence)[0, 1] > 0.8
+    more, said, _ = answers(5, days=200, flip=True)
+    assert learner.fit(more, said, evenings).predict_proba(long_silence)[0, 1] < 0.5
+
+
 def answers(seed, days=12, flip=False):
     """Answers where a long silence means empty, or the opposite."""
     rng = np.random.default_rng(seed)

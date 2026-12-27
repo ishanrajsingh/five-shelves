@@ -88,9 +88,10 @@ def play(db, days):
 
 def test_it_learns_only_after_three_days_and_the_lists_use_the_model(chain):
     play(chain, 2)
-    assert service.learn(chain) is None
+    assert service.learn(chain, TODAY, 15) is None
+    assert not chain.execute("SELECT FROM models").rowcount  # 28 days of sales, so no evenings yet
     play(chain, 10)
-    trial = service.learn(chain)
+    trial = service.learn(chain, TODAY + timedelta(10), 15)
     assert trial is not None
     chain.execute("UPDATE models SET live = true")
     day = TODAY + timedelta(12)
@@ -103,10 +104,58 @@ def test_it_learns_only_after_three_days_and_the_lists_use_the_model(chain):
 
 def test_a_model_is_rebuilt_from_the_answers_it_had(chain):
     play(chain, 10)
-    service.learn(chain)
+    service.learn(chain, TODAY + timedelta(10), 15)
     chain.execute("UPDATE models SET live = true")
     before = service._answers(chain, 1)
+    evenings = known_evenings(chain)
     play(chain, 14)
+    service.learn(chain, TODAY + timedelta(14), 15)
+    assert (known_evenings(chain).x == evenings.x).all() and len(evenings.x)
     after = service._answers(chain, 1)
     assert (before[0] == after[0]).all() and (before[1] == after[1]).all()
     assert len(service._answers(chain)[1]) > len(after[1])
+
+
+def known_evenings(db):
+    return service._evenings(
+        db, *db.execute("SELECT day, made_at FROM models WHERE id=1").fetchone()
+    )
+
+
+def test_a_new_chain_learns_from_evenings_before_anyone_answers(chain):
+    day = TODAY + timedelta(8)
+    assert service.learn(chain, day, 12) is None
+    assert chain.execute("SELECT answers, new_score, live FROM models").fetchall() == [
+        (0, None, True)
+    ]
+    quiet, others = (
+        chain.execute(
+            "SELECT avg(e.maybe) FROM evenings e JOIN shelves h ON h.id = e.shelf_id"
+            f" JOIN items i ON i.id = h.item_id WHERE i.name {sign} 'Item 0'"
+        ).fetchone()[0]
+        for sign in ("=", "<>")
+    )
+    assert quiet > 0.3 > 0.01 > others
+    service.make_lists(chain, day, 12)
+    assert {r[2] for r in listed(chain, day) if r[3] == 1} == {"Item 0"}
+
+
+def test_evenings_skip_checked_shelves_and_sales_not_loaded_yet(chain):
+    service.make_lists(chain, TODAY, 12)
+    chain.execute("DELETE FROM sales WHERE day > %s", (TODAY,))
+    assert service.save_evenings(chain, TODAY + timedelta(2), 12) == 16 - 10
+    assert service.save_evenings(chain, TODAY + timedelta(2), 12) == 0
+
+
+def test_an_upgrade_starts_again_from_the_evenings(chain):
+    """Version 0.1 had 11 clues, and its models did not say so."""
+    play(chain, 6)
+    chain.execute("INSERT INTO models (day, answers, live) VALUES (%s, 60, true)", (TODAY,))
+    chain.execute("UPDATE checks SET clues = clues[1:11]")
+    service.create_tables(chain)
+    day = TODAY + timedelta(8)
+    assert service.learn(chain, day, 15) is None
+    assert service.make_lists(chain, day, 15) == 10
+    assert chain.execute(
+        "SELECT DISTINCT model_id FROM checks WHERE day = %s", (day,)
+    ).fetchall() == [(2,)]

@@ -6,7 +6,7 @@ import csv
 import hashlib
 import secrets
 from collections.abc import Iterable
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
 from functools import lru_cache
 from importlib.resources import files
 from typing import Any, NamedTuple
@@ -122,22 +122,80 @@ def clock(hour: int) -> str:
 def _rebuild(url: str, model_id: int) -> Any:
     with connect(url) as db:
         x, empty, _ = _answers(db, model_id)
-    return learner.fit(x, empty)
+        row = db.execute("SELECT day, made_at FROM models WHERE id = %s", (model_id,)).fetchone()
+        assert row is not None
+        return learner.fit(x, empty, _evenings(db, *row))
 
 
 def _answers(db: Connection, model_id: int | None = None) -> tuple[Floats, Ints, list[date]]:
     """The answers so far, or those a model learned from."""
     rows = db.execute(
-        "SELECT clues, empty, day FROM checks WHERE empty IS NOT NULL AND (%(m)s::int IS NULL"
+        "SELECT clues, empty, day FROM checks WHERE empty IS NOT NULL"
+        " AND cardinality(clues) = %(n)s AND (%(m)s::int IS NULL"  # other versions had other clues
         " OR answered_at <= (SELECT made_at FROM models WHERE id = %(m)s)) ORDER BY id",
-        {"m": model_id},
+        {"m": model_id, "n": len(learner.NAMES)},
     ).fetchall()
     x = np.array([r[0] for r in rows], float).reshape(-1, len(learner.NAMES))
     return x, np.array([r[1] for r in rows], int), [r[2] for r in rows]
 
 
+def _evenings(db: Connection, last: date, made_at: datetime | None = None) -> learner.Evenings:
+    """The evenings up to this day, or those a model learned from."""
+    rows = db.execute(
+        "SELECT clues, maybe FROM evenings"
+        " WHERE day > %(last)s::date - %(days)s AND day <= %(last)s"
+        " AND cardinality(clues) = %(n)s AND made_at <= coalesce(%(made)s::timestamptz, 'infinity')"
+        " ORDER BY day, shelf_id",
+        {"last": last, "days": learner.EVENINGS, "n": len(learner.NAMES), "made": made_at},
+    ).fetchall()
+    x = np.array([r[0] for r in rows], float).reshape(-1, len(learner.NAMES))
+    return learner.Evenings(x, np.array([r[1] for r in rows], float))
+
+
+def save_evenings(db: Connection, day: date, hour: int) -> int:
+    """Learn from the evenings before this day: which shelves sold again after this hour?"""
+    row = db.execute("SELECT min(day) FROM sales").fetchone()
+    if row is None or row[0] is None:
+        return 0
+    first = max(day - timedelta(learner.EVENINGS), row[0] + timedelta(HISTORY))
+    done = {r[0] for r in db.execute("SELECT DISTINCT day FROM evenings WHERE day >= %s", (first,))}
+    saved = 0
+    for number in range((day - first).days):
+        evening = first + timedelta(number)
+        view = None if evening in done else look(db, evening, hour)
+        if view is None:
+            continue
+        later: dict[int, int] = dict(
+            db.execute(
+                "SELECT shelf_id, count(*) FROM sales WHERE day = %s AND hour >= %s AND hour < %s"
+                " GROUP BY 1",
+                (evening, max(hour, OPEN), CLOSE),
+            ).fetchall()
+        )
+        sold = np.array([later.get(s, 0) for s in view.shelf.tolist()])
+        checked = db.execute("SELECT shelf_id FROM checks WHERE day = %s", (evening,)).fetchall()
+        # A shop with no evening sales at all was closed, or its sales are not loaded yet.
+        open_shops = np.unique(view.shop_id[sold > 0])
+        good = np.isin(view.shop_id, open_shops) & ~np.isin(view.shelf, [r[0] for r in checked])
+        rows = np.flatnonzero(good)
+        rows = rows[learner.remember(len(rows), evening.toordinal())]
+        maybe = learner.hindsight(view.to_come, sold)
+        with db.transaction():
+            db.cursor().executemany(
+                "INSERT INTO evenings (day, shelf_id, clues, maybe) VALUES (%s, %s, %s, %s)"
+                " ON CONFLICT DO NOTHING",
+                [(evening, int(view.shelf[i]), view.x[i].tolist(), float(maybe[i])) for i in rows],
+            )
+        saved += len(rows)
+    return saved
+
+
 def _live(db: Connection) -> tuple[int | None, Any | None, date | None]:
-    row = db.execute("SELECT id, day FROM models WHERE live ORDER BY id DESC LIMIT 1").fetchone()
+    # A model from a version with other clues cannot be used.
+    row = db.execute(
+        "SELECT id, day FROM models WHERE live AND clues = %s ORDER BY id DESC LIMIT 1",
+        (len(learner.NAMES),),
+    ).fetchone()
     if row is None:
         return None, None, None
     return row[0], _rebuild(_url(db), row[0]), row[1]
@@ -223,20 +281,34 @@ def answer(db: Connection, check_id: int, empty: bool, shop_id: int | None = Non
     )
 
 
-def learn(db: Connection) -> learner.Trial | None:
-    """Train on every answer. The new model goes live unless clearly worse than the old one."""
+def learn(db: Connection, day: date, hour: int) -> learner.Trial | None:
+    """Train on every answer, and on the evenings before this day.
+
+    The first model needs no answers. Later ones go live unless clearly worse than the live one.
+    """
+    save_evenings(db, day, hour)
     x, empty, days = _answers(db)
-    if not days or len(set(days)) < learner.FIRST_DAYS:
-        return None
     _, live, trained = _live(db)
+    early = len(set(days)) < learner.FIRST_DAYS
+    if live is None and early:
+        yesterday = day - timedelta(1)
+        maybe = _evenings(db, yesterday).maybe
+        if (maybe > 0).any() and (maybe < 1).any():
+            db.execute(
+                "INSERT INTO models (day, answers, live, clues) VALUES (%s, %s, true, %s)",
+                (yesterday, len(days), len(learner.NAMES)),
+            )
+    if early:
+        return None
     first = min(days) - timedelta(1)
     number = np.array([(d - first).days for d in days])
-    trial = learner.try_out(live, x, empty, number, (trained - first).days if trained else 0)
+    since = (trained - first).days if trained else 0
+    trial = learner.try_out(live, x, empty, number, since, _evenings(db, max(days)))
     if trial:
         db.execute(
-            "INSERT INTO models (day, answers, new_score, live_score, live)"
-            " VALUES (%s, %s, %s, %s, %s)",
-            (max(days), len(days), trial.new, trial.live, trial.passed),
+            "INSERT INTO models (day, answers, new_score, live_score, live, clues)"
+            " VALUES (%s, %s, %s, %s, %s, %s)",
+            (max(days), len(days), trial.new, trial.live, trial.passed, len(learner.NAMES)),
         )
     return trial
 

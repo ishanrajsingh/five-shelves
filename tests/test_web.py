@@ -95,7 +95,7 @@ def test_the_command_line(url, tmp_path, monkeypatch, capsys):
     assert "ready" in run("init")
     assert "Loaded" in run("load", str(file))
     assert "10 shelves" in run("lists", "--day", str(TODAY))
-    assert "Not enough" in run("learn")
+    assert "Not enough" in run("learn", "--day", str(TODAY))
     assert "code" in run("add-user", "staff", "--shop", "Shop 0")
     for wrong in (("add-user", "staff"), ("add-user", "staff", "--shop", "Nowhere")):
         with pytest.raises(SystemExit):
@@ -111,7 +111,7 @@ def test_the_demo_replay_and_tour(url, monkeypatch):
     last = replay.FIRST + timedelta(10)
     with service.connect(url) as db:
         replay.replay(db, last)
-        assert db.execute("SELECT count(*) FROM models").fetchone()[0] == 3
+        assert db.execute("SELECT count(*) FROM models").fetchone()[0] == 4
     client = TestClient(demo)
     story = client.get("/api/demo").json()
     assert len(story["shops"]) == 10 and len(story["ours"]) == len(story["rule"]) == 2
