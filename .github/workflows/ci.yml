@@ -1,0 +1,56 @@
+name: CI
+on:
+  push: { branches: [main] }
+  pull_request:
+permissions:
+  contents: read
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  lint:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with: { python-version: "3.13", cache: pip, cache-dependency-path: pyproject.toml }
+      - run: pip install -e '.[dev]'
+      - run: ruff format --check .
+      - run: ruff check .
+      - run: mypy
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    strategy:
+      matrix:
+        python-version: ["3.12", "3.13"]
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with: { python-version: "${{ matrix.python-version }}", cache: pip, cache-dependency-path: pyproject.toml }
+      - run: pip install -e '.[dev]'
+      - run: docker compose up -d --wait --quiet-pull db
+      - run: pytest --cov=fiveshelves --cov-fail-under=90
+  app:
+    name: App containers
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - run: docker compose up -d --build --quiet-pull
+      - run: curl -fsS --retry 20 --retry-delay 2 --retry-all-errors http://127.0.0.1:8000/healthz
+      - run: docker compose cp examples web:/tmp/examples
+      - run: docker compose exec -T web fiveshelves load /tmp/examples/sales.csv.gz
+      - run: docker compose exec -T web fiveshelves lists --day 2024-06-25 | grep "50 shelves"
+  demo:
+    name: Demo container and Azure template
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - run: docker build -f demo/Dockerfile -t fiveshelves-demo .
+      - run: docker run -d --cpus .5 -m 1g -p 8080:8080 fiveshelves-demo
+      - run: bash demo/smoke.sh http://127.0.0.1:8080
+      - run: shellcheck demo/*.sh infra/*.sh
+      - run: az bicep build --file infra/main.bicep --stdout > /dev/null

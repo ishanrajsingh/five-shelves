@@ -1,0 +1,13 @@
+name: Bug or strange list
+description: Something broke, or a list made no sense
+labels: [bug]
+body:
+  - type: textarea
+    attributes:
+      label: What happened, and what did you expect?
+      description: Do not paste sign-in codes or real sales figures.
+    validations: { required: true }
+  - type: textarea
+    attributes: { label: Steps or command }
+  - type: input
+    attributes: { label: Five Shelves version }
