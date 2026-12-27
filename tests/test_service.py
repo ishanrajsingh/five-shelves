@@ -147,7 +147,15 @@ def test_evenings_skip_checked_shelves_and_sales_not_loaded_yet(chain):
     assert service.save_evenings(chain, TODAY + timedelta(2), 12) == 0
 
 
-def test_answers_from_a_version_with_other_clues_are_left_out(chain):
-    play(chain, 3)
-    chain.execute("UPDATE checks SET clues = clues[1:11] WHERE day = %s", (TODAY,))
-    assert len(service._answers(chain)[1]) == 20
+def test_an_upgrade_starts_again_from_the_evenings(chain):
+    """Version 0.1 had 11 clues, and its models did not say so."""
+    play(chain, 6)
+    chain.execute("INSERT INTO models (day, answers, live) VALUES (%s, 60, true)", (TODAY,))
+    chain.execute("UPDATE checks SET clues = clues[1:11]")
+    service.create_tables(chain)
+    day = TODAY + timedelta(8)
+    assert service.learn(chain, day, 15) is None
+    assert service.make_lists(chain, day, 15) == 10
+    assert chain.execute(
+        "SELECT DISTINCT model_id FROM checks WHERE day = %s", (day,)
+    ).fetchall() == [(2,)]

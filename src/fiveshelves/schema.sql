@@ -33,7 +33,9 @@ CREATE TABLE IF NOT EXISTS models (
     live_score real,
     live       boolean NOT NULL
 );
-ALTER TABLE models ALTER new_score DROP NOT NULL, ALTER live_score DROP NOT NULL;  -- from 0.1
+-- Version 0.1 had no such model, and did not say how many clues a model used.
+ALTER TABLE models ALTER new_score DROP NOT NULL, ALTER live_score DROP NOT NULL;
+ALTER TABLE models ADD COLUMN IF NOT EXISTS clues integer;
 -- What shelves looked like when lists were made, and the chance they were empty, judged by whether
 -- they sold again that evening. Shelves that staff checked are left out: they may have been refilled.
 CREATE TABLE IF NOT EXISTS evenings (

@@ -76,7 +76,7 @@ def main() -> None:
         elif args.command == "learn":
             trial = service.learn(db, args.day, args.hour)
             if trial is None:
-                print("Learned from evening sales. Not enough new answers to compare models yet.")
+                print("Not enough new answers to compare models yet.")
             else:
                 verdict = "The new model is live." if trial.passed else "Kept the old model."
                 print(f"{verdict} New {trial.new:.2f}, old {trial.live:.2f}.")

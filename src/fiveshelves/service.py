@@ -191,7 +191,11 @@ def save_evenings(db: Connection, day: date, hour: int) -> int:
 
 
 def _live(db: Connection) -> tuple[int | None, Any | None, date | None]:
-    row = db.execute("SELECT id, day FROM models WHERE live ORDER BY id DESC LIMIT 1").fetchone()
+    # A model from a version with other clues cannot be used.
+    row = db.execute(
+        "SELECT id, day FROM models WHERE live AND clues = %s ORDER BY id DESC LIMIT 1",
+        (len(learner.NAMES),),
+    ).fetchone()
     if row is None:
         return None, None, None
     return row[0], _rebuild(_url(db), row[0]), row[1]
@@ -285,13 +289,16 @@ def learn(db: Connection, day: date, hour: int) -> learner.Trial | None:
     save_evenings(db, day, hour)
     x, empty, days = _answers(db)
     _, live, trained = _live(db)
-    if live is None and not days:
+    early = len(set(days)) < learner.FIRST_DAYS
+    if live is None and early:
         yesterday = day - timedelta(1)
         maybe = _evenings(db, yesterday).maybe
         if (maybe > 0).any() and (maybe < 1).any():
-            db.execute("INSERT INTO models (day, answers, live) VALUES (%s, 0, true)", (yesterday,))
-        return None
-    if len(set(days)) < learner.FIRST_DAYS:
+            db.execute(
+                "INSERT INTO models (day, answers, live, clues) VALUES (%s, %s, true, %s)",
+                (yesterday, len(days), len(learner.NAMES)),
+            )
+    if early:
         return None
     first = min(days) - timedelta(1)
     number = np.array([(d - first).days for d in days])
@@ -299,9 +306,9 @@ def learn(db: Connection, day: date, hour: int) -> learner.Trial | None:
     trial = learner.try_out(live, x, empty, number, since, _evenings(db, max(days)))
     if trial:
         db.execute(
-            "INSERT INTO models (day, answers, new_score, live_score, live)"
-            " VALUES (%s, %s, %s, %s, %s)",
-            (max(days), len(days), trial.new, trial.live, trial.passed),
+            "INSERT INTO models (day, answers, new_score, live_score, live, clues)"
+            " VALUES (%s, %s, %s, %s, %s, %s)",
+            (max(days), len(days), trial.new, trial.live, trial.passed, len(learner.NAMES)),
         )
     return trial
 
